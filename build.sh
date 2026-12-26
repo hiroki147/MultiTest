@@ -13,16 +13,13 @@ cp sdks/iPhoneOS9.3.sdk/usr/lib/libobjc.A.tbd sdks/iPhoneOS10.3.sdk/usr/lib/libo
 # SDK のバージョンをアプリに記録させる (無いと iOS 15 以降で落ちる)
 echo '{"Version":"10.3","MaximumDeploymentTarget":"10.3.99","CanonicalName":"iphoneos10.3"}' > sdks/iPhoneOS10.3.sdk/SDKSettings.json
 
-# iOS 6 より前向けの起動コードは 10.3 に無いので 9.3 からコピー
-cp sdks/iPhoneOS9.3.sdk/usr/lib/crt1*.o sdks/iPhoneOS10.3.sdk/usr/lib/
-
 rm -rf build
 APP=build/Payload/MultiTest.app
 mkdir -p "$APP"
 
 xcrun clang -arch armv7 -arch arm64 \
     -isysroot "$PWD/sdks/iPhoneOS10.3.sdk" \
-    -miphoneos-version-min=3.0 \
+    -miphoneos-version-min=6.0 \
     -fno-objc-arc -fno-modules -Os \
     -Wl,-ld_classic \
     -framework UIKit -framework Foundation -framework CoreGraphics -framework AVFoundation -framework AudioToolbox -weak_framework CoreMotion -framework CoreLocation -framework QuartzCore \
