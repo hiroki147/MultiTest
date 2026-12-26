@@ -1,5 +1,5 @@
 #!/bin/sh
-# iOS 3 - 26 用 (armv7 + arm64) の IPA を作る。macOS + Xcode 16.4 で実行
+# iOS 6 - 26 用 (armv7 + arm64) の IPA を作る。macOS + Xcode で実行
 set -e
 cd "$(dirname "$0")"
 
@@ -20,24 +20,19 @@ rm -rf build
 APP=build/Payload/MultiTest.app
 mkdir -p "$APP"
 
-build_arch() {
-    arch="$1"
-    minimum="$2"
-    shift 2
-    xcrun clang -arch "$arch" \
+compile() {
+    xcrun clang "$@" \
         -isysroot "$PWD/sdks/iPhoneOS10.3.sdk" \
-        -miphoneos-version-min="$minimum" \
+        -miphoneos-version-min=3.0 \
         -fno-objc-arc -fno-modules -Os \
-        -Wl,-ld_classic "$@" \
+        -Wl,-ld_classic \
         -framework UIKit -framework Foundation -framework CoreGraphics -framework AVFoundation -framework AudioToolbox -weak_framework CoreMotion -framework CoreLocation -framework QuartzCore \
-        main.m files.m -o "$APP/MultiTest-$arch"
+        main.m files.m
 }
-
-# arm64 は iOS 7 以降のみ。iOS 3 用の armv7 slice は PIE を無効にする。
-build_arch armv7 3.0 -Wl,-no_pie
-build_arch arm64 7.0
-lipo -create "$APP/MultiTest-armv7" "$APP/MultiTest-arm64" -output "$APP/MultiTest"
-rm "$APP/MultiTest-armv7" "$APP/MultiTest-arm64"
+# armv7 は iOS 3 とクラスの置き場所が違うので flat namespace でリンクする
+compile -arch armv7 -Wl,-flat_namespace -o build/armv7
+compile -arch arm64 -o build/arm64
+lipo -create build/armv7 build/arm64 -output "$APP/MultiTest"
 
 cp Info.plist Default-568h@2x.png "$APP/"
 codesign -f -s - --digest-algorithm=sha1,sha256 "$APP"
