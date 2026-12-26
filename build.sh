@@ -24,7 +24,7 @@ xcrun clang -arch armv7 -arch arm64 \
     -isysroot "$PWD/sdks/iPhoneOS10.3.sdk" \
     -miphoneos-version-min=3.0 \
     -fno-objc-arc -fno-modules -Os \
-    -Wl,-ld_classic \
+    -Wl,-ld_classic -Wl,-no_pie \
     -framework UIKit -framework Foundation -framework CoreGraphics -framework AVFoundation -framework AudioToolbox -weak_framework CoreMotion -framework CoreLocation -framework QuartzCore \
     main.m files.m -o "$APP/MultiTest"
 
