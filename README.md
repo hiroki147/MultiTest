@@ -1,6 +1,6 @@
 # MultiTest
 
-iPhone / iPad のハードウェアや基本機能をまとめて確認する iOS アプリです。Objective-C で実装しており、iOS 6 以降を対象に `armv7` と `arm64` のバイナリをビルドします。
+iPhone / iPad のハードウェアや基本機能をまとめて確認する iOS アプリです。Objective-C で実装しており、iOS 3 以降を対象に `armv7` と `arm64` のバイナリをビルドします。
 
 ## 機能
 
@@ -15,7 +15,7 @@ iPhone / iPad のハードウェアや基本機能をまとめて確認する iO
 
 ## ビルド
 
-ビルドには macOS、Xcode Command Line Tools（`xcrun` を含む）、Git が必要です。
+ビルドには macOS、Xcode 16.4、Git が必要です。Xcode 26 のリンカーは iOS 3.0 をサポートしないため、Actions では Xcode 16.4 を使用します。
 
 ```sh
 git clone https://github.com/hiroki147/MultiTest.git
