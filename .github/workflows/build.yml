@@ -1,0 +1,30 @@
+name: Build iOS app
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build IPA files
+        run: bash ./build.sh
+
+      - name: Upload IPA files
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiTest-IPAs
+          path: |
+            MultiTest.ipa
+            MultiTest-Full.tipa
+          if-no-files-found: error
