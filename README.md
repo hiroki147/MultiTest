@@ -1,6 +1,6 @@
 # MultiTest
 
-iPhone / iPad のハードウェアや基本機能をまとめて確認する iOS アプリです。Objective-C で実装しており、iOS 3 以降を対象に `armv7` と `arm64` のバイナリをビルドします。
+iPhone / iPad のハードウェアや基本機能をまとめて確認する iOS アプリです。Objective-C で実装しており、iOS 3.0 以降（armv7 は iOS 3.0、arm64 は iOS 7.0 以降）のバイナリをビルドします。
 
 ## 機能
 
