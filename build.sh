@@ -21,17 +21,19 @@ APP=build/Payload/MultiTest.app
 mkdir -p "$APP"
 
 compile() {
+    minimum="$1"
+    shift
     xcrun clang "$@" \
         -isysroot "$PWD/sdks/iPhoneOS10.3.sdk" \
-        -miphoneos-version-min=3.0 \
+        -miphoneos-version-min="$minimum" \
         -fno-objc-arc -fno-modules -Os \
         -Wl,-ld_classic \
         -framework UIKit -framework Foundation -framework CoreGraphics -framework AVFoundation -framework AudioToolbox -weak_framework CoreMotion -framework CoreLocation -framework QuartzCore \
         main.m files.m
 }
 # armv7 は iOS 3 とクラスの置き場所が違うので flat namespace でリンクする
-compile -arch armv7 -Wl,-flat_namespace -o build/armv7
-compile -arch arm64 -o build/arm64
+compile 3.0 -arch armv7 -Wl,-flat_namespace -Wl,-no_pie -o build/armv7
+compile 7.0 -arch arm64 -o build/arm64
 lipo -create build/armv7 build/arm64 -output "$APP/MultiTest"
 
 cp Info.plist Default-568h@2x.png "$APP/"
