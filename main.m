@@ -19,17 +19,31 @@ static void audioMode(NSString *c) {
     [[AVAudioSession sharedInstance] setActive:YES error:NULL];
 }
 /* 1秒の正弦波 WAV */
-static NSData *wav(int f) {
-    int rate = 44100, bytes = rate * 2;
+static NSData *wav(int f, int pan) {
+    int rate = 44100, bytes = rate * 4;
     NSMutableData *d = [NSMutableData dataWithLength:44 + bytes];
     unsigned char *h = [d mutableBytes];
-    uint32_t v[] = {36u + bytes, 16, 0x00010001, (uint32_t)rate, (uint32_t)bytes, 0x00100002, (uint32_t)bytes};
+    uint32_t v[] = {36u + bytes, 16, 0x00020001, (uint32_t)rate, (uint32_t)bytes, 0x00100004, (uint32_t)bytes};
     memcpy(h, "RIFF", 4); memcpy(h + 4, &v[0], 4); memcpy(h + 8, "WAVEfmt ", 8);
     memcpy(h + 16, &v[1], 20); memcpy(h + 36, "data", 4); memcpy(h + 40, &v[6], 4);
     int16_t *pcm = (int16_t *)(h + 44);
-    for (int i = 0; i < rate; i++) pcm[i] = (int16_t)(12000 * sin(2 * M_PI * f * i / rate));
+    for (int i = 0; i < rate; i++) {
+        int16_t x = (int16_t)(12000 * sin(2 * M_PI * f * i / rate));
+        pcm[i * 2] = pan <= 0 ? x : 0;
+        pcm[i * 2 + 1] = pan >= 0 ? x : 0;
+    }
     return d;
 }
+
+static void present(UIViewController *from, UIViewController *v) {
+    if ([from respondsToSelector:@selector(presentViewController:animated:completion:)]) [from presentViewController:v animated:YES completion:nil];
+    else [from presentModalViewController:v animated:YES];
+}
+static void closeModal(UIViewController *v) {
+    if ([v respondsToSelector:@selector(dismissViewControllerAnimated:completion:)]) [v dismissViewControllerAnimated:YES completion:nil];
+    else [v dismissModalViewControllerAnimated:YES];
+}
+static BOOL has(id o, NSString *s) { return [o respondsToSelector:NSSelectorFromString(s)]; }
 
 /* ---------- 画面の色テスト ---------- */
 @interface ColorVC : UIViewController { int n; }
@@ -40,7 +54,7 @@ static NSData *wav(int f) {
 - (void)touchesEnded:(NSSet *)t withEvent:(UIEvent *)e {
     NSArray *c = [NSArray arrayWithObjects:[UIColor redColor], [UIColor greenColor], [UIColor blueColor],
                   [UIColor whiteColor], [UIColor blackColor], nil];
-    if (++n >= (int)[c count]) [self dismissViewControllerAnimated:YES completion:nil];
+    if (++n >= (int)[c count]) closeModal(self);
     else self.view.backgroundColor = [c objectAtIndex:n];
 }
 @end
@@ -100,12 +114,12 @@ static NSData *wav(int f) {
     [x addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:x];
 }
-- (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)close { closeModal(self); }
 @end
 
 /* ---------- 各ツール ---------- */
-@interface TextVC : UIViewController <UIImagePickerControllerDelegate, UINavigationControllerDelegate> {
-    UILabel *label; UIView *dot; NSString *name; NSTimer *timer;
+@interface TextVC : UIViewController <UIAccelerometerDelegate> {
+    double ax, ay, az; UILabel *label; UIView *dot; NSString *name; NSTimer *timer;
     CMMotionManager *motion; CLLocationManager *loc; AVAudioRecorder *rec; AVAudioPlayer *player;
     float freq; double start, total;
 }
@@ -131,7 +145,8 @@ static NSData *wav(int f) {
         UISlider *sl = [[[UISlider alloc] initWithFrame:CGRectMake(20, 300, s.width - 40, 30)] autorelease];
         sl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         if ([self is:@"周波数発生"]) { sl.minimumValue = 50; sl.maximumValue = 18000; sl.value = freq; }
-        else sl.value = [UIScreen mainScreen].brightness;
+        else if (has([UIScreen mainScreen], @"brightness")) sl.value = [UIScreen mainScreen].brightness;
+        else sl.enabled = NO;
         sl.continuous = ![self is:@"周波数発生"];
         [sl addTarget:self action:@selector(slide:) forControlEvents:UIControlEventValueChanged];
         [self.view addSubview:sl];
@@ -157,7 +172,7 @@ static NSData *wav(int f) {
 }
 - (void)tone {
     [player release];
-    player = [[AVAudioPlayer alloc] initWithData:wav((int)freq) error:NULL];
+    player = [[AVAudioPlayer alloc] initWithData:wav((int)freq, 0) error:NULL];
     player.numberOfLoops = -1;
     [player play];
 }
@@ -169,7 +184,8 @@ static NSData *wav(int f) {
     [super viewWillAppear:a];
     if ([self is:@"端末情報"]) [UIDevice currentDevice].batteryMonitoringEnabled = YES;
     if ([self is:@"加速度"] || [self is:@"水平器"] || [self is:@"ジャイロ"] || [self is:@"磁気"]) {
-        motion = [[CMMotionManager alloc] init];
+        motion = [[NSClassFromString(@"CMMotionManager") alloc] init];
+        if (!motion) [UIAccelerometer sharedAccelerometer].delegate = self;
         [motion startAccelerometerUpdates]; [motion startGyroUpdates]; [motion startMagnetometerUpdates];
     }
     if ([self is:@"GPS・コンパス"]) {
@@ -195,6 +211,7 @@ static NSData *wav(int f) {
     else [self tick];
     timer = [NSTimer scheduledTimerWithTimeInterval:0.05 target:self selector:@selector(tick) userInfo:nil repeats:![self is:@"CPU速度"]];
 }
+- (void)accelerometer:(UIAccelerometer *)x didAccelerate:(UIAcceleration *)v { ax = v.x; ay = v.y; az = v.z; }
 - (void)tick {
     if ([self is:@"端末情報"]) {
         UIDevice *d = [UIDevice currentDevice];
@@ -202,7 +219,7 @@ static NSData *wav(int f) {
         sysctlbyname("hw.machine", m, &len, NULL, 0);
         NSDictionary *fs = [[NSFileManager defaultManager] attributesOfFileSystemForPath:NSHomeDirectory() error:NULL];
         CGSize s = [[UIScreen mainScreen] bounds].size;
-        CGFloat k = [[UIScreen mainScreen] scale];
+        CGFloat k = has([UIScreen mainScreen], @"scale") ? [[UIScreen mainScreen] scale] : 1;
         NSString *ip = @"なし";
         struct ifaddrs *list = NULL;
         if (getifaddrs(&list) == 0) {
@@ -214,13 +231,15 @@ static NSData *wav(int f) {
         label.text = [NSString stringWithFormat:@"機種: %s\niOS: %@\nCPU: %d bit / %d コア\n画面: %.0f x %.0f\nRAM: %llu MB\n空き容量: %.1f GB\nバッテリー: %.0f%%\nWi-Fi IP: %@\n起動から: %.1f 時間",
             m, d.systemVersion, (int)sizeof(void *) * 8, (int)[[NSProcessInfo processInfo] processorCount], s.width * k, s.height * k,
             [[NSProcessInfo processInfo] physicalMemory] / 1048576, [[fs objectForKey:NSFileSystemFreeSize] doubleValue] / 1e9,
-            d.batteryLevel * 100, ip, [[NSProcessInfo processInfo] systemUptime] / 3600];
+            d.batteryLevel * 100, ip, (has([NSProcessInfo processInfo], @"systemUptime") ? [[NSProcessInfo processInfo] systemUptime] / 3600 : 0.0)];
     } else if ([self is:@"加速度"] || [self is:@"水平器"]) {
-        CMAcceleration a = motion.accelerometerData.acceleration;
+        CMAcceleration a = { ax, ay, az };
+        if (motion) a = motion.accelerometerData.acceleration;
         if (dot) {
             label.text = [NSString stringWithFormat:@"左右 %+.1f°\n前後 %+.1f°", asin(fmax(-1, fmin(1, a.x))) * 180 / M_PI, asin(fmax(-1, fmin(1, a.y))) * 180 / M_PI];
             dot.center = CGPointMake(self.view.bounds.size.width / 2 + a.x * 140, 300 - a.y * 140);
         } else label.text = [NSString stringWithFormat:@"X %+.2f\nY %+.2f\nZ %+.2f", a.x, a.y, a.z];
+    } else if (([self is:@"ジャイロ"] || [self is:@"磁気"]) && !motion) { label.text = @"このiOSでは使えません";
     } else if ([self is:@"ジャイロ"]) {
         CMRotationRate r = motion.gyroData.rotationRate;
         label.text = [NSString stringWithFormat:@"回転 (rad/s)\nX %+.2f\nY %+.2f\nZ %+.2f", r.x, r.y, r.z];
@@ -231,7 +250,7 @@ static NSData *wav(int f) {
         CLLocation *l = loc.location;
         NSString *pos = l ? [NSString stringWithFormat:@"緯度 %.5f\n経度 %.5f\n高度 %.0f m\n誤差 %.0f m\n速度 %.1f km/h",
             l.coordinate.latitude, l.coordinate.longitude, l.altitude, l.horizontalAccuracy, fmax(0, l.speed) * 3.6] : @"位置を取得中…";
-        label.text = [NSString stringWithFormat:@"%@\n\n方位 %.0f°", pos, loc.heading.magneticHeading];
+        label.text = [NSString stringWithFormat:@"%@\n\n方位 %.0f°", pos, has(loc, @"heading") ? loc.heading.magneticHeading : 0.0];
     } else if ([self is:@"マイク音量"]) {
         [rec updateMeters];
         float db = [rec averagePowerForChannel:0];
@@ -239,7 +258,7 @@ static NSData *wav(int f) {
         label.text = [NSString stringWithFormat:@"%.1f dB\n%@", db, [@"" stringByPaddingToLength:n withString:@"■" startingAtIndex:0]];
     } else if ([self is:@"周波数発生"]) label.text = [NSString stringWithFormat:@"%.0f Hz", freq];
     else if ([self is:@"ストップウォッチ"]) label.text = [NSString stringWithFormat:@"%.2f 秒", total + (start > 0 ? CACurrentMediaTime() - start : 0)];
-    else if ([self is:@"画面の明るさ"]) label.text = [NSString stringWithFormat:@"%.0f%%", [UIScreen mainScreen].brightness * 100];
+    else if ([self is:@"画面の明るさ"]) label.text = has([UIScreen mainScreen], @"brightness") ? [NSString stringWithFormat:@"%.0f%%", [UIScreen mainScreen].brightness * 100] : @"iOS 5 以降で使えます";
     else if ([self is:@"近接センサー"]) label.text = @"画面上部を手で覆って\n画面が消えればOK";
     else if ([self is:@"CPU速度"]) {
         double t = CACurrentMediaTime(); volatile uint32_t x = 1;
@@ -252,6 +271,7 @@ static NSData *wav(int f) {
     [super viewWillDisappear:a];
     [timer invalidate]; timer = nil;
     [motion stopAccelerometerUpdates]; [motion stopGyroUpdates]; [motion stopMagnetometerUpdates]; [motion release]; motion = nil;
+    if ([UIAccelerometer sharedAccelerometer].delegate == self) [UIAccelerometer sharedAccelerometer].delegate = nil;
     [loc stopUpdatingLocation]; [loc stopUpdatingHeading]; [loc release]; loc = nil;
     [rec stop]; [rec release]; rec = nil;
     [player stop]; [player release]; player = nil;
@@ -281,7 +301,7 @@ static NSData *wav(int f) {
 - (UIImage *)dot:(int)i {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(29, 29), NO, 0);
     [[UIColor colorWithHue:i / 6.0 saturation:0.7 brightness:0.9 alpha:1] set];
-    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 29, 29) cornerRadius:7] fill];
+    [[NSClassFromString(@"UIBezierPath") bezierPathWithRoundedRect:CGRectMake(0, 0, 29, 29) cornerRadius:7] fill];
     UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return img;
@@ -299,12 +319,11 @@ static NSData *wav(int f) {
 - (void)beep:(float)pan {
     audioMode(AVAudioSessionCategoryPlayback);
     [player release];
-    player = [[AVAudioPlayer alloc] initWithData:wav(440) error:NULL];
-    player.pan = pan;
+    player = [[AVAudioPlayer alloc] initWithData:wav(440, (int)pan) error:NULL];
     [player play];
 }
 - (void)torch {
-    AVCaptureDevice *d = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
+    AVCaptureDevice *d = [NSClassFromString(@"AVCaptureDevice") defaultDeviceWithMediaType:@"vide"];
     if (![d hasTorch] || ![d lockForConfiguration:NULL]) { alert(@"ライトは使えません"); return; }
     d.torchMode = d.torchMode == AVCaptureTorchModeOn ? AVCaptureTorchModeOff : AVCaptureTorchModeOn;
     [d unlockForConfiguration];
@@ -314,15 +333,15 @@ static NSData *wav(int f) {
     UIImagePickerController *pc = [[[UIImagePickerController alloc] init] autorelease];
     pc.sourceType = UIImagePickerControllerSourceTypeCamera;
     pc.delegate = self;
-    [self presentViewController:pc animated:YES completion:nil];
+    present(self, pc);
 }
-- (void)imagePickerController:(UIImagePickerController *)pc didFinishPickingMediaWithInfo:(NSDictionary *)i { [self dismissViewControllerAnimated:YES completion:nil]; }
-- (void)imagePickerControllerDidCancel:(UIImagePickerController *)pc { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)imagePickerController:(UIImagePickerController *)pc didFinishPickingMediaWithInfo:(NSDictionary *)i { closeModal(self); }
+- (void)imagePickerControllerDidCancel:(UIImagePickerController *)pc { closeModal(self); }
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p {
     [t deselectRowAtIndexPath:p animated:YES];
     NSString *n = [[groups objectAtIndex:p.section] objectAtIndex:p.row];
-    if ([n isEqualToString:@"画面の色"]) [self presentViewController:[[[ColorVC alloc] init] autorelease] animated:YES completion:nil];
-    else if ([n isEqualToString:@"タッチ"]) [self presentViewController:[[[TouchVC alloc] init] autorelease] animated:YES completion:nil];
+    if ([n isEqualToString:@"画面の色"]) present(self, [[[ColorVC alloc] init] autorelease]);
+    else if ([n isEqualToString:@"タッチ"]) present(self, [[[TouchVC alloc] init] autorelease]);
     else if ([n isEqualToString:@"スピーカー左"]) [self beep:-1];
     else if ([n isEqualToString:@"スピーカー右"]) [self beep:1];
     else if ([n isEqualToString:@"バイブ"]) AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
@@ -339,6 +358,11 @@ static NSData *wav(int f) {
 - (void)dealloc { [player release]; [groups release]; [super dealloc]; }
 @end
 
+static void setRoot(UIWindow *w, UIViewController *v) {
+    static UIViewController *keep;
+    if (has(w, @"setRootViewController:")) w.rootViewController = v;
+    else { keep = [v retain]; [w addSubview:v.view]; }
+}
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, retain) UIWindow *window;
 @end
@@ -358,12 +382,12 @@ static NSData *wav(int f) {
         vc.view.backgroundColor = [UIColor whiteColor];
         [vc.view addSubview:tv];
         [ud removeObjectForKey:@"crash"];
-        self.window.rootViewController = vc;
+        setRoot(self.window, vc);
         [self.window makeKeyAndVisible];
         return YES;
     }
     MenuVC *m = [[[MenuVC alloc] initWithStyle:UITableViewStyleGrouped] autorelease];
-    self.window.rootViewController = [[[UINavigationController alloc] initWithRootViewController:m] autorelease];
+    setRoot(self.window, [[[UINavigationController alloc] initWithRootViewController:m] autorelease]);
     [self.window makeKeyAndVisible];
     return YES;
 }

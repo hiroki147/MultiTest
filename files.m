@@ -69,13 +69,14 @@ static NSString *storageTest(void) {
     if ([[a objectForKey:NSFileSystemFreeSize] doubleValue] < 200 * MB) { [self show:@"空き容量が足りません"]; return; }
     btn.enabled = NO;
     [self show:@"計測中…"];
-    dispatch_async(dispatch_get_global_queue(0, 0), ^{
-        @autoreleasepool {
-            NSString *r = storageTest();
-            dispatch_async(dispatch_get_main_queue(), ^{ [self show:r]; btn.enabled = YES; });
-        }
-    });
+    [self performSelectorInBackground:@selector(work) withObject:nil];
 }
+- (void)work {
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    [self performSelectorOnMainThread:@selector(done:) withObject:storageTest() waitUntilDone:NO];
+    [pool release];
+}
+- (void)done:(NSString *)r { [self show:r]; btn.enabled = YES; }
 - (void)dealloc { [label release]; [bar release]; [btn release]; [super dealloc]; }
 @end
 
@@ -171,6 +172,13 @@ static NSString *storageTest(void) {
     [self reload];
 }
 - (void)add {
+    if (![UIAlertView instancesRespondToSelector:NSSelectorFromString(@"setAlertViewStyle:")]) {
+        /* iOS 4 以前は入力欄が無いので自動で名前を付ける */
+        NSString *n = [NSString stringWithFormat:@"new%u.txt", (unsigned)CACurrentMediaTime()];
+        [[NSFileManager defaultManager] createFileAtPath:[path stringByAppendingPathComponent:n] contents:[NSData data] attributes:nil];
+        [self reload];
+        return;
+    }
     UIAlertView *a = [[[UIAlertView alloc] initWithTitle:@"新規作成" message:nil delegate:self
         cancelButtonTitle:@"キャンセル" otherButtonTitles:@"ファイル", @"フォルダ", nil] autorelease];
     a.alertViewStyle = UIAlertViewStylePlainTextInput;
